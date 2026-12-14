@@ -1751,6 +1751,8 @@
       mistakes: [],
       completedUnits: [],
       quizAnswers: {},
+      lessonPracticeAnswers: {},
+      lessonReviewSchedule: {},
       quizPage: 0,
       quizFilter: 'all',
       readingAnswers: {},
@@ -1771,7 +1773,10 @@
       studentName: 'Öğrenci'
     };
 
-    let state = Object.assign({}, DEFAULT_STATE);
+    let state = Object.assign({}, DEFAULT_STATE, {
+      lessonPracticeAnswers: {},
+      lessonReviewSchedule: {}
+    });
 
     function loadState() {
       try {
@@ -1779,15 +1784,32 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           state = Object.assign({}, DEFAULT_STATE, parsed);
+          state.lessonPracticeAnswers = Object.assign({}, state.lessonPracticeAnswers || {});
+          state.lessonReviewSchedule = Object.assign({}, state.lessonReviewSchedule || {});
           if (!Array.isArray(state.mistakes)) state.mistakes = [];
           if (!Array.isArray(state.completedUnits)) state.completedUnits = [];
           if (!state.quizAnswers || typeof state.quizAnswers !== 'object') state.quizAnswers = {};
+          if (!state.lessonPracticeAnswers || typeof state.lessonPracticeAnswers !== 'object') state.lessonPracticeAnswers = {};
+          if (!state.lessonReviewSchedule || typeof state.lessonReviewSchedule !== 'object') state.lessonReviewSchedule = {};
           if (!state.readingAnswers || typeof state.readingAnswers !== 'object') state.readingAnswers = {};
           if (!state.writingSamples || typeof state.writingSamples !== 'object') state.writingSamples = {};
           if (!state.finalAnswers || typeof state.finalAnswers !== 'object') state.finalAnswers = {};
+          const legacyReviewUnits = state.completedUnits.filter(uid =>
+            UNITS_DATA.some(unit => unit.id === uid) && !state.lessonReviewSchedule[uid]
+          );
+          legacyReviewUnits.forEach(uid => {
+            state.lessonReviewSchedule[uid] = {
+              stage: 0,
+              dueAt: Date.now() + 24 * 60 * 60 * 1000
+            };
+          });
+          if (legacyReviewUnits.length) saveState();
         }
       } catch (e) {
-        state = Object.assign({}, DEFAULT_STATE);
+        state = Object.assign({}, DEFAULT_STATE, {
+          lessonPracticeAnswers: {},
+          lessonReviewSchedule: {}
+        });
       }
       document.body.classList.toggle('dark', Boolean(state.darkMode));
     }
@@ -2298,6 +2320,8 @@
         mistakes: [],
         completedUnits: [],
         quizAnswers: {},
+        lessonPracticeAnswers: {},
+        lessonReviewSchedule: {},
         readingAnswers: {},
         writingSamples: {},
         finalAnswers: {}
@@ -2786,6 +2810,147 @@
       renderMain();
     }
 
+    function getLessonPracticeQuestions(unit) {
+      const questions = unit.questions.map((question, index) => ({ question, index }));
+      const selected = [];
+      const addQuestion = (key, predicate) => {
+        const found = questions.find(item => !selected.some(entry => entry.index === item.index) && predicate(item.question));
+        if (found) selected.push({ key, question: found.question, index: found.index });
+      };
+
+      addQuestion('grammar', q => q.q.indexOf('Hangi cümle gramer açısından') === 0);
+      addQuestion('vocab', q => q.q.indexOf('[Kelime') === 0 || q.q.indexOf('kelimesinin Türkçe karşılığı') !== -1);
+      addQuestion('translation', q => q.q.indexOf('[Çeviri') === 0 || q.q.indexOf('doğru çevirisi') !== -1);
+
+      questions.forEach(item => {
+        if (selected.length >= 3) return;
+        if (!selected.some(entry => entry.index === item.index) && item.question.q.indexOf('[Okuma]') !== 0) {
+          selected.push({ key: ['grammar', 'vocab', 'translation'][selected.length], question: item.question, index: item.index });
+        }
+      });
+      return selected;
+    }
+
+    function answerLessonPractice(uid, key, sourceUid, qIdx, optIdx) {
+      const sourceUnit = UNITS_DATA.find(unit => unit.id === sourceUid);
+      const question = sourceUnit && sourceUnit.questions[qIdx];
+      if (!question || !Number.isInteger(optIdx) || optIdx < 0 || optIdx >= question.opts.length) return;
+      if (!state.lessonPracticeAnswers[uid] || typeof state.lessonPracticeAnswers[uid] !== 'object') {
+        state.lessonPracticeAnswers[uid] = {};
+      }
+      state.lessonPracticeAnswers[uid][key] = question.opts[optIdx];
+      saveState();
+      renderMain();
+    }
+
+    function answerLessonReview(uid, qIdx, optIdx) {
+      const unit = UNITS_DATA.find(item => item.id === uid);
+      const question = unit && unit.questions[qIdx];
+      const schedule = state.lessonReviewSchedule[uid];
+      if (!question || !schedule || !Number.isInteger(schedule.stage) || schedule.stage < 0 ||
+          schedule.stage > 3 || !Number.isFinite(schedule.dueAt) || schedule.dueAt > Date.now() ||
+          !Number.isInteger(optIdx) || optIdx < 0 || optIdx >= question.opts.length) return;
+
+      const intervals = [1, 3, 7, 30];
+      if (optIdx === question.ans) {
+        if (schedule.stage >= intervals.length - 1) {
+          delete state.lessonReviewSchedule[uid];
+          showToast(`✅ Ünite ${uid} aralıklı tekrarını tamamladın!`, 'success');
+        } else {
+          schedule.stage += 1;
+          schedule.dueAt = Date.now() + intervals[schedule.stage] * 24 * 60 * 60 * 1000;
+          showToast(`✅ Doğru! Bu konu ${intervals[schedule.stage]} gün sonra yeniden hatırlatılacak.`, 'success');
+        }
+      } else {
+        schedule.stage = 0;
+        schedule.dueAt = Date.now() + intervals[0] * 24 * 60 * 60 * 1000;
+        showToast(`↻ Doğru cevap: "${question.opts[question.ans]}". Konuyu yarın yeniden deneyeceğiz.`, 'info');
+      }
+      saveState();
+      renderMain();
+    }
+
+    function renderLessonChoiceCard(uid, key, sourceUnit, item, selected, label) {
+      const question = item.question;
+      const selectedIndex = question.opts.indexOf(selected);
+      const isAnswered = selectedIndex !== -1;
+      const isCorrect = selectedIndex === question.ans;
+      const isGrammar = key === 'grammar' || key === 'warmup';
+      const relatedMistake = isGrammar && sourceUnit.mistakes.find(mistake =>
+        question.opts.includes(mistake.wrong) || question.opts.includes(mistake.right)
+      );
+      const explanation = isGrammar
+        ? relatedMistake ? relatedMistake.why : sourceUnit.goldenRules[0]
+        : key === 'vocab'
+          ? 'Kelimeyi hatırladıktan sonra kendi cümlende kullanmayı dene.'
+          : 'Önce cümlenin özne ve fiilini bul; sonra anlamı Türkçe seçenekle eşleştir.';
+      return `
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 space-y-3">
+          <div class="text-[11px] font-black uppercase text-indigo-600">${escapeHtml(label)}</div>
+          <div class="text-sm font-black text-slate-800">${escapeHtml(question.q)}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            ${question.opts.map((option, optionIdx) => {
+              let optionClass = 'bg-slate-50 border-slate-200 text-slate-700';
+              if (isAnswered && optionIdx === question.ans) optionClass = 'bg-emerald-50 border-emerald-500 text-emerald-700';
+              else if (isAnswered && optionIdx === selectedIndex) optionClass = 'bg-rose-50 border-rose-500 text-rose-700';
+              return `<button aria-pressed="${selectedIndex === optionIdx}" onclick="answerLessonPractice(${uid}, '${key}', ${sourceUnit.id}, ${item.index}, ${optionIdx})" class="p-3 rounded-xl border-2 text-left text-xs sm:text-sm font-bold ${optionClass}">${escapeHtml(option)}</button>`;
+            }).join('')}
+          </div>
+          ${isAnswered ? `
+            <div class="p-3 rounded-xl ${isCorrect ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'} text-xs font-bold" role="status">
+              ${isCorrect ? 'Doğru! Cevabı hatırlamaya çalışman öğrenmeyi güçlendirir.' : `Bir daha düşün: doğru cevap “${escapeHtml(question.opts[question.ans])}”.`}
+              <p class="mt-2">${escapeHtml(explanation)}</p>
+              <button onclick="document.getElementById('lesson-guide').scrollIntoView({behavior:'smooth',block:'start'})" class="block mt-2 underline font-black">Konu anlatımına dön</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderLessonReviewPanel() {
+      const schedule = state.lessonReviewSchedule || {};
+      const reviews = Object.keys(schedule)
+        .map(uid => ({ uid: Number(uid), schedule: schedule[uid] }))
+        .filter(item => item.schedule && Number.isFinite(item.schedule.dueAt))
+        .sort((a, b) => a.schedule.dueAt - b.schedule.dueAt);
+      const dueReviews = reviews.filter(item => item.schedule.dueAt <= Date.now()).slice(0, 3);
+      const nextReview = reviews[0];
+
+      return `
+        <section id="lesson-review" class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-lg font-black text-slate-800">🧠 Aralıklı Tekrar</h3>
+              <p class="text-xs sm:text-sm font-bold text-slate-500">Tamamladığın konular 1, 3, 7 ve 30 gün sonra yeniden hatırlatılır.</p>
+            </div>
+            <span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-black">${dueReviews.length ? `${dueReviews.length} tekrar zamanı geldi` : 'Uzun süreli hatırlama'}</span>
+          </div>
+          ${dueReviews.length ? `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              ${dueReviews.map(({ uid, schedule: itemSchedule }) => {
+                const unit = UNITS_DATA.find(entry => entry.id === uid);
+                const practice = unit && getLessonPracticeQuestions(unit).find(entry => entry.key === 'grammar');
+                if (!unit || !practice || !Number.isInteger(itemSchedule.stage) || itemSchedule.stage < 0 || itemSchedule.stage > 3) return '';
+                return `
+                  <div class="p-4 rounded-2xl bg-white border-2 border-indigo-200 space-y-3">
+                    <div class="text-xs font-black text-indigo-600">ÜNİTE ${uid}: ${escapeHtml(unit.trTitle)} • Tekrar ${itemSchedule.stage + 1}</div>
+                    <div class="text-sm font-black text-slate-800">${escapeHtml(practice.question.q)}</div>
+                    <div class="grid grid-cols-1 gap-2">
+                      ${practice.question.opts.map((option, optionIdx) => `<button onclick="answerLessonReview(${uid}, ${practice.index}, ${optionIdx})" class="p-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-left text-xs sm:text-sm font-bold text-slate-700">${escapeHtml(option)}</button>`).join('')}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : nextReview ? `
+            <p class="p-3 rounded-xl bg-slate-50 text-xs sm:text-sm font-bold text-slate-600">Sıradaki tekrar: Ünite ${nextReview.uid} — ${new Date(nextReview.schedule.dueAt).toLocaleDateString('tr-TR')}. Bu tarih geldiğinde bu sekmede kısa bir hatırlama sorusu göreceksin.</p>
+          ` : `
+            <p class="p-3 rounded-xl bg-slate-50 text-xs sm:text-sm font-bold text-slate-600">Bir üniteyi tamamladığında ilk tekrar ertesi gün burada görünecek. Yanlış cevaplar daha erken, doğru cevaplar giderek daha uzun aralıklarla tekrar edilir.</p>
+          `}
+        </section>
+      `;
+    }
+
     function renderLessonTab(u) {
       const cubeWords = u.vocab.slice(0, 6);
       const faceIdx = state.activeCubeFace % cubeWords.length;
@@ -2793,9 +2958,52 @@
       const isCompleted = (state.completedUnits || []).includes(u.id);
       const rAns = state.readingAnswers[u.id] || {};
       const writingVal = state.writingSamples[u.id] || '';
+      const lessonAnswers = state.lessonPracticeAnswers[u.id] || {};
+      const practiceQuestions = getLessonPracticeQuestions(u);
+      const answeredCount = practiceQuestions.filter(item => lessonAnswers[item.key] !== undefined).length;
+      const correctCount = practiceQuestions.filter(item =>
+        lessonAnswers[item.key] === item.question.opts[item.question.ans]
+      ).length;
+      const previousUnit = UNITS_DATA.find(unit => unit.id === u.id - 1);
+      const previousQuestion = previousUnit && getLessonPracticeQuestions(previousUnit).find(item => item.key === 'grammar');
 
       return `
         <div class="space-y-5">
+          <section class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm space-y-4">
+            <div>
+              <span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-black">ÖĞRENME ROTASI • 5 ADIM</span>
+              <h2 class="text-xl font-black text-slate-800 mt-2">Bu derste ne öğreneceksin?</h2>
+              <p class="text-sm font-bold text-slate-600 leading-relaxed mt-1">${escapeHtml(u.summary)}</p>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
+              ${[
+                ['1', 'Hatırla', '#lesson-warmup'],
+                ['2', 'Anla', '#lesson-guide'],
+                ['3', 'Dene', '#lesson-practice'],
+                ['4', 'Uygula', '#lesson-writing'],
+                ['5', 'Tekrarla', '#lesson-review']
+              ].map(([number, title, target]) => `<a href="${target}" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs font-black text-slate-700 hover:border-indigo-400"><span class="block text-indigo-600 text-base">${number}</span>${title}</a>`).join('')}
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-indigo-50 text-xs sm:text-sm font-black text-indigo-700">
+              <span>Mini kontrol: ${correctCount} / ${practiceQuestions.length} doğru • ${answeredCount} / ${practiceQuestions.length} denendi</span>
+              <span>Yanlış cevap öğrenme fırsatıdır; tekrar deneyebilirsin.</span>
+            </div>
+          </section>
+
+          <section id="lesson-warmup" class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm space-y-3">
+            <h3 class="text-lg font-black text-slate-800">🔁 Önce hatırla, sonra öğren</h3>
+            ${previousUnit && previousQuestion ? `
+              <p class="text-xs sm:text-sm font-bold text-slate-500">Önceki üniteden kısa bir soruyu cevabı görmeden çöz. Konular arasında geçiş yapmak bilgiyi daha kalıcı hale getirir.</p>
+              ${renderLessonChoiceCard(u.id, 'warmup', previousUnit, previousQuestion, lessonAnswers.warmup, `Önceki konu • Ünite ${previousUnit.id}`)}
+            ` : `
+              <div class="p-4 rounded-2xl bg-white border border-slate-200 text-sm font-bold text-slate-700">
+                Bu ilk ünite. Konuya başlamadan önce kendini İngilizce tanıtmak için bildiğin bir cümleyi aklından kur; dersin sonunda yeni öğrendiklerinle tekrar dene.
+              </div>
+            `}
+          </section>
+
+          ${renderLessonReviewPanel()}
+
           <!-- 1. Ünite Özeti & 3D Kelime Küpü -->
           <div class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
             <div class="space-y-3">
@@ -2830,7 +3038,7 @@
           </div>
 
           <!-- 2. Adım Adım Detaylı Türkçe Konu Anlatımı -->
-          <div class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm space-y-4">
+          <div id="lesson-guide" class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="text-lg sm:text-xl font-black text-slate-800">📖 Adım Adım Detaylı Konu Anlatımı</h3>
               <span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-black">TÜRKÇE AÇIKLAMALI REHBER</span>
@@ -2910,6 +3118,20 @@
             </div>
           </div>
 
+          <section id="lesson-practice" class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm space-y-4">
+            <div>
+              <h3 class="text-lg sm:text-xl font-black text-slate-800">🎯 Rehberli Pratik: Hatırla ve Seç</h3>
+              <p class="text-xs sm:text-sm font-bold text-slate-500 mt-1">Bir gramer, bir kelime ve bir çeviri sorusu çöz. Her seçimden sonra doğru cevap ve kısa bir öğrenme ipucu görürsün; puan baskısı olmadan tekrar deneyebilirsin.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              ${practiceQuestions.map(item => renderLessonChoiceCard(u.id, item.key, u, item, lessonAnswers[item.key], {
+                grammar: 'Grameri uygula',
+                vocab: 'Kelimeyi hatırla',
+                translation: 'Anlamı bağlamda kur'
+              }[item.key] || 'Kendini dene')).join('')}
+            </div>
+          </section>
+
           <!-- 5. Günlük Konuşma Kalıpları -->
           <div class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm space-y-4">
             <h3 class="text-lg sm:text-xl font-black text-slate-800">🗣️ Günlük Konuşma Kalıpları (Everyday English)</h3>
@@ -2961,10 +3183,10 @@
           </div>
 
           <!-- 7. Mini Yazma Atölyesi -->
-          <div class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm space-y-3">
-            <h3 class="text-lg font-black text-slate-800">✍️ Ünite Yazma Pratiği</h3>
-            <p class="text-xs sm:text-sm font-bold text-slate-500">Bu ünitedeki kalıpları kullanarak kendinle ilgili 2-3 İngilizce cümle yaz ve kaydet (+20 XP):</p>
-            <textarea id="unit-writing-box" rows="3" placeholder="Örnek: My name is... I usually..." class="w-full p-4 rounded-2xl border-2 border-slate-300 bg-white font-bold text-sm sm:text-base">${escapeHtml(writingVal)}</textarea>
+          <div id="lesson-writing" class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm space-y-3">
+            <h3 class="text-lg font-black text-slate-800">✍️ Gerçek Hayata Aktar: Ünite Yazma Pratiği</h3>
+            <p class="text-xs sm:text-sm font-bold text-slate-500">Bu ünitenin hedef kalıbını kullanarak kendinle ilgili 2-3 İngilizce cümle yaz. Örnek kalıp: <strong>${escapeHtml(u.formulas[0].example)}</strong></p>
+            <textarea id="unit-writing-box" rows="3" placeholder="${escapeHtml(u.formulas[0].example)}" class="w-full p-4 rounded-2xl border-2 border-slate-300 bg-white font-bold text-sm sm:text-base">${escapeHtml(writingVal)}</textarea>
             <div class="flex flex-wrap gap-2">
               <button onclick="saveUnitWriting(${u.id})" class="px-5 py-3 rounded-2xl bg-emerald-600 text-white font-black text-sm">💾 Yazıyı Kaydet (+20 XP)</button>
               <button onclick="const t=document.getElementById('unit-writing-box').value; if(t) speakText(t);" class="px-4 py-3 rounded-2xl bg-slate-100 border border-slate-300 font-black text-xs">🔊 Yazdığımı Oku</button>
@@ -2991,6 +3213,10 @@
       if (!Array.isArray(state.completedUnits)) state.completedUnits = [];
       if (!state.completedUnits.includes(uid)) {
         state.completedUnits.push(uid);
+        state.lessonReviewSchedule[uid] = {
+          stage: 0,
+          dueAt: Date.now() + 24 * 60 * 60 * 1000
+        };
         recordSuccess(50, `🎓 Ünite ${uid} tamamlandı! +50 XP kazandın!`);
       } else {
         showToast(`✓ Ünite ${uid} zaten tamamlandı olarak işaretli.`, 'info');
