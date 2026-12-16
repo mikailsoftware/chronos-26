@@ -44,7 +44,7 @@
     }
     button:active:not(:disabled) { transform: scale(0.97); box-shadow: inset 0 2px 6px rgba(15, 23, 42, 0.2); }
     button:disabled { cursor: not-allowed; opacity: 0.55; }
-    button:focus-visible { outline: 3px solid #6366f1; outline-offset: 2px; }
+    button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid #6366f1; outline-offset: 2px; }
 
     /* Yerleşim & Esnek Kutu */
     .flex { display: flex; }
@@ -299,6 +299,76 @@
       -webkit-backdrop-filter: blur(12px);
     }
 
+    .app-header {
+      transition: padding 0.18s ease, box-shadow 0.18s ease;
+    }
+    .app-header #quick-unit-bar {
+      max-height: 4rem;
+      opacity: 1;
+      overflow-x: auto;
+      transition: max-height 0.18s ease, opacity 0.18s ease, margin 0.18s ease, padding 0.18s ease;
+    }
+    .app-header.is-compact {
+      padding-top: 0.4rem;
+      padding-bottom: 0.4rem;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+    }
+    .app-header.is-compact #quick-unit-bar {
+      max-height: 0;
+      margin-top: 0;
+      padding-bottom: 0;
+      opacity: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .lesson-step-nav {
+      position: sticky;
+      top: 4.5rem;
+      z-index: 15;
+      display: flex;
+      gap: 0.5rem;
+      overflow-x: auto;
+      padding: 0.5rem;
+      border: 1px solid #e2e8f0;
+      border-radius: 1rem;
+      background: rgba(248, 250, 252, 0.96);
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      scrollbar-width: thin;
+    }
+    .lesson-step-nav a {
+      display: inline-flex;
+      flex: 1 0 auto;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      min-height: 2.75rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.75rem;
+      color: #334155;
+      font-size: 0.8rem;
+      font-weight: 800;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .lesson-step-nav a:hover { background: #e0e7ff; color: #3730a3; }
+    .lesson-step-nav a span:first-child { color: #4f46e5; font-size: 0.7rem; }
+    .lesson-step-nav a:focus-visible { outline-offset: -2px; }
+    .course-progress-track { height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+    .course-progress-fill { height: 100%; border-radius: inherit; background: #4f46e5; transition: width 0.2s ease; }
+    #main-content h1, #main-content h2, #main-content h3 { letter-spacing: -0.02em; text-wrap: balance; }
+    #main-content p { line-height: 1.65; }
+    #main-content p.font-bold { font-weight: 600; }
+    #main-content [id^="lesson-"] { scroll-margin-top: 8.5rem; }
+    body:not(.dark) #main-content .text-slate-400 { color: #64748b; }
+    body.dark .lesson-step-nav { background: rgba(15, 23, 42, 0.96); border-color: #334155; }
+    body.dark .lesson-step-nav a { color: #e2e8f0; }
+    body.dark .lesson-step-nav a:hover { background: #1e293b; color: #c7d2fe; }
+    body.dark .lesson-step-nav a span:first-child { color: #a5b4fc; }
+    body.dark .course-progress-track { background: #334155; }
+
     .opt-btn:hover:not(:disabled) { transform: translateY(-1px); border-color: #6366f1; }
     .opt-btn:active:not(:disabled) { transform: scale(0.98); background-color: #eef2ff; border-color: #4f46e5; }
     body.dark .opt-btn:active:not(:disabled) { background-color: rgba(79, 70, 229, 0.32); border-color: #818cf8; }
@@ -382,6 +452,10 @@
       .lg\:translate-x-0 { transform: translateX(0) !important; }
       .lg\:bottom-6 { bottom: 1.5rem; }
     }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
     .-translate-x-full { transform: translateX(-105%); }
     .translate-x-0 { transform: translateX(0); }
 
@@ -456,22 +530,25 @@
       </div>
       <div class="space-y-1.5">
         <div class="text-[11px] font-black text-slate-400 uppercase px-2">12 Ünite Müfredatı</div>
+        <div id="sidebar-progress" class="px-2 pt-1"></div>
         <div id="sidebar-units-nav" class="space-y-1.5"></div>
       </div>
-      <div id="sidebar-updates-nav"></div>
     </div>
 
     <!-- Alt Tema & Sıfırlama -->
-    <div class="p-3.5 border-t border-slate-200 grid grid-cols-2 gap-2">
-      <button onclick="toggleDarkMode()" class="px-3 py-2.5 rounded-xl bg-slate-100 font-black text-xs">🌓 Tema</button>
-      <button onclick="askResetAll()" class="px-3 py-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-300 font-black text-xs">↺ Sıfırla</button>
+    <div class="p-3.5 border-t border-slate-200 space-y-2">
+      <div id="sidebar-updates-nav"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="toggleDarkMode()" class="px-3 py-2.5 rounded-xl bg-slate-100 font-black text-xs">🌓 Tema</button>
+        <button onclick="askResetAll()" class="px-3 py-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-300 font-black text-xs">↺ Sıfırla</button>
+      </div>
     </div>
   </aside>
 
   <!-- Ana İçerik Alanı -->
   <div class="lg:pl-72 min-h-screen flex flex-col">
     <!-- Üst Başlık & Hızlı Ünite Şeridi -->
-    <header class="no-print sticky top-0 z-20 glass-panel border-b border-slate-200 px-4 sm:px-6 py-3 space-y-2.5">
+    <header id="app-header" class="app-header no-print sticky top-0 z-20 glass-panel border-b border-slate-200 px-4 sm:px-6 py-3 space-y-2.5">
       <div class="flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5">
           <button onclick="openSidebarMobile()" class="lg:hidden px-3.5 py-2.5 rounded-xl bg-indigo-600 text-white font-black text-xs sm:text-sm">☰ Menü & Arenalar</button>
@@ -1665,6 +1742,15 @@
     const SITE_UPDATES = [
       {
         date: "16 Aralık 2026",
+        title: "Arayüz gezinme ve erişilebilirlik yenilemesi",
+        details: [
+          "Kaydırırken üst menü daralır; ders adımları sabit kısayollarla, önceki/sonraki ders düğmeleriyle gezilebilir.",
+          "Güncellemeler menü altına sabitlendi ve ünite tamamlama ilerlemesi görünür hale getirildi.",
+          "Metin hiyerarşisi, klavye odağı, sayfa içi bağlantı boşlukları ve hareket azaltma desteği iyileştirildi."
+        ]
+      },
+      {
+        date: "16 Aralık 2026",
         title: "Headway Elementary konu ve soru güncellemesi",
         details: [
           "5. baskı Student's Book ve Workbook konu kapsamı 12 dersle eşleştirildi.",
@@ -2568,6 +2654,12 @@
       }
     }
 
+    function selectLessonUnit(uid) {
+      state.unitTab = 'lesson';
+      selectUnit(uid);
+      scrollPageToTop();
+    }
+
     function setUnitTab(tab) {
       state.unitTab = tab;
       state.globalView = 'unit';
@@ -2587,6 +2679,13 @@
       closeSidebarMobile();
       saveState();
       renderMain();
+      scrollPageToTop();
+    }
+
+    function scrollPageToTop() {
+      if (!window.scrollTo) return;
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     }
 
     /* ==========================================================================
@@ -2626,6 +2725,20 @@
       }
 
       const unitsNav = document.getElementById('sidebar-units-nav');
+      const progressNav = document.getElementById('sidebar-progress');
+      if (progressNav) {
+        const completedCount = UNITS_DATA.filter(unit => completedArr.includes(unit.id)).length;
+        const progressPercent = UNITS_DATA.length ? Math.round((completedCount / UNITS_DATA.length) * 100) : 0;
+        progressNav.innerHTML = `
+          <div class="space-y-1.5" role="progressbar" aria-label="Kurs ilerlemesi" aria-valuemin="0" aria-valuemax="${UNITS_DATA.length}" aria-valuenow="${completedCount}" aria-valuetext="${completedCount} / ${UNITS_DATA.length} ünite tamamlandı">
+            <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
+              <span>${completedCount} / ${UNITS_DATA.length} ünite tamamlandı</span>
+              <span>${progressPercent}%</span>
+            </div>
+            <div class="course-progress-track"><div class="course-progress-fill" style="width:${progressPercent}%"></div></div>
+          </div>
+        `;
+      }
       if (unitsNav) {
         unitsNav.innerHTML = UNITS_DATA.map(u => {
           const active = state.globalView === 'unit' && state.currentUnit === u.id;
@@ -2640,7 +2753,7 @@
       const updatesNav = document.getElementById('sidebar-updates-nav');
       if (updatesNav) {
         const active = state.globalView === 'updates';
-        updatesNav.innerHTML = `<button onclick="setGlobalView('updates')" class="w-full px-3.5 py-2.5 rounded-xl text-left text-xs font-black flex items-center justify-between transition-all ${active ? 'bg-indigo-600 text-white btn-active-ring' : 'bg-slate-50 text-slate-700 hover:bg-slate-100'}">
+        updatesNav.innerHTML = `<button aria-label="Güncellemeler" ${active ? 'aria-current="page"' : ''} onclick="setGlobalView('updates')" class="w-full px-3.5 py-2.5 rounded-xl text-left text-xs font-black flex items-center justify-between transition-all ${active ? 'bg-indigo-600 text-white btn-active-ring' : 'bg-slate-50 text-slate-700 hover:bg-slate-100'}">
           <span>🆕 Güncellemeler</span>
           ${active ? '<span>✓</span>' : ''}
         </button>`;
@@ -3188,6 +3301,7 @@
         lessonAnswers[item.key] === item.question.opts[item.question.ans]
       ).length;
       const previousUnit = UNITS_DATA.find(unit => unit.id === u.id - 1);
+      const nextUnit = UNITS_DATA.find(unit => unit.id === u.id + 1);
       const previousQuestion = previousUnit && getLessonPracticeQuestions(previousUnit).find(item => item.key === 'grammar');
 
       return `
@@ -3197,15 +3311,6 @@
               <span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-black">ÖĞRENME ROTASI • 5 ADIM</span>
               <h2 class="text-xl font-black text-slate-800 mt-2">Bu derste ne öğreneceksin?</h2>
               <p class="text-sm font-bold text-slate-600 leading-relaxed mt-1">${escapeHtml(u.summary)}</p>
-            </div>
-            <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
-              ${[
-                ['1', 'Hatırla', '#lesson-warmup'],
-                ['2', 'Anla', '#lesson-guide'],
-                ['3', 'Dene', '#lesson-practice'],
-                ['4', 'Uygula', '#lesson-writing'],
-                ['5', 'Tekrarla', '#lesson-review']
-              ].map(([number, title, target]) => `<a href="${target}" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs font-black text-slate-700 hover:border-indigo-400"><span class="block text-indigo-600 text-base">${number}</span>${title}</a>`).join('')}
             </div>
             ${courseGuide ? `
               <details class="p-3 rounded-xl bg-white border border-slate-200">
@@ -3233,6 +3338,16 @@
               <span>Yanlış cevap öğrenme fırsatıdır; tekrar deneyebilirsin.</span>
             </div>
           </section>
+
+          <nav class="lesson-step-nav" aria-label="Ders adımları">
+            ${[
+              ['1', 'Hatırla', '#lesson-warmup'],
+              ['2', 'Anla', '#lesson-guide'],
+              ['3', 'Dene', '#lesson-practice'],
+              ['4', 'Uygula', '#lesson-writing'],
+              ['5', 'Tekrarla', '#lesson-review']
+            ].map(([number, title, target]) => `<a href="${target}" aria-label="${number}. adım: ${title}"><span>${number}</span><span>${title}</span></a>`).join('')}
+          </nav>
 
           <section id="lesson-warmup" class="glass-panel rounded-3xl p-5 sm:p-7 shadow-sm space-y-3">
             <h3 class="text-lg font-black text-slate-800">🔁 Önce hatırla, sonra öğren</h3>
@@ -3450,6 +3565,18 @@
               <button onclick="const t=document.getElementById('unit-writing-box').value; if(t) speakText(t);" class="px-4 py-3 rounded-2xl bg-slate-100 border border-slate-300 font-black text-xs">🔊 Yazdığımı Oku</button>
             </div>
           </div>
+
+          <nav class="glass-panel rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2" aria-label="Ünite gezinmesi">
+            <button ${previousUnit ? '' : 'disabled'} onclick="selectLessonUnit(${previousUnit ? previousUnit.id : u.id})" class="px-3 sm:px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-black text-xs sm:text-sm text-left">
+              <span class="block">← Önceki ders</span>
+              ${previousUnit ? `<span class="block text-[11px] font-bold text-slate-500 mt-0.5">${escapeHtml(previousUnit.trTitle)}</span>` : ''}
+            </button>
+            <span class="text-xs sm:text-sm font-black text-slate-500 text-center shrink-0">Ünite ${u.id} / ${UNITS_DATA.length}</span>
+            <button ${nextUnit ? '' : 'disabled'} onclick="selectLessonUnit(${nextUnit ? nextUnit.id : u.id})" class="px-3 sm:px-4 py-2.5 rounded-xl bg-indigo-600 text-white font-black text-xs sm:text-sm text-right">
+              <span class="block">Sonraki ders →</span>
+              ${nextUnit ? `<span class="block text-[11px] font-bold opacity-90 mt-0.5">${escapeHtml(nextUnit.trTitle)}</span>` : ''}
+            </button>
+          </nav>
         </div>
       `;
     }
@@ -4127,12 +4254,24 @@
       } catch (e) {}
     }
 
+    function initHeaderScrollBehavior() {
+      const header = document.getElementById('app-header');
+      if (!header) return;
+      const syncHeader = () => {
+        const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+        header.classList.toggle('is-compact', scrollTop > 80);
+      };
+      window.addEventListener('scroll', syncHeader, { passive: true });
+      syncHeader();
+    }
+
     function bootApp() {
       if (window.__chronosBooted) return;
       loadState();
       initAllGamesForUnit(true);
       detectEmbeddedBrowser();
       initStarCanvas();
+      initHeaderScrollBehavior();
       renderMain();
       window.__chronosBooted = true;
     }
